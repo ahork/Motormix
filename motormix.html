@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motormix : moniteur de contrôles MIDI</title>
+<style>
+:root{--bg:#e9e7e1;--ink:#1d1d1b;--mut:#636360;--panel:#cfcfca;--deck:#bdbdb7;--key:#f1f0ec;--line:#8b8b85;--hot:#e0571f;--lcd:#a8d6a4;--lcdink:#16301a;--card:#f7f6f2}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--ink:#ecebe5;--mut:#9b9a93;--panel:#2a2a28;--deck:#222220;--key:#444441;--line:#5c5c57;--hot:#ff7a3d;--lcd:#7fae7b;--lcdink:#0d220f;--card:#1c1c1b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;padding:20px}
+h1{font:600 22px/1.2 Georgia,"Times New Roman",serif;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 16px;font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
+button,select{font:inherit;font-size:13px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible,.ctl:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+#st{font-size:13px;color:var(--mut)}
+#last{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 14px;min-height:66px}
+#last b{font:600 18px/1.3 Georgia,serif;display:block}
+#last code,td code{font-family:Consolas,"Courier New",monospace;font-size:13px}
+svg{width:100%;height:auto;display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+svg text{font:9px "Segoe UI",system-ui,sans-serif;fill:var(--ink);pointer-events:none}
+.key{fill:var(--key);stroke:var(--line);stroke-width:1}
+.ctl{cursor:pointer}
+.ctl:hover .key,.ctl:hover .cap{stroke:var(--hot)}
+.ctl.on .key,.ctl.on .cap,.ctl.on circle.kn{fill:var(--hot);stroke:var(--hot)}
+.ctl.on text{fill:#fff}
+.ctl.sel .key,.ctl.sel .cap{stroke:var(--hot);stroke-width:2}
+.cap{fill:var(--key);stroke:var(--line);stroke-width:1}
+.trk{fill:var(--deck)}
+.kn{fill:var(--key);stroke:var(--line);stroke-width:1}
+.nd{stroke:var(--ink);stroke-width:2;stroke-linecap:round}
+.lcd{fill:var(--lcd);stroke:var(--line)}
+svg text.lcdt{font:12px Consolas,"Courier New",monospace;fill:var(--lcdink)}
+svg text.g{fill:var(--mut);font-size:10px}
+#info{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:14px 0 0}
+#info h2{font:600 16px Georgia,serif;margin:0 0 8px}
+#info p{margin:0;color:var(--mut);font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+td{padding:5px 6px;border-top:1px solid var(--line);vertical-align:middle}
+td:first-child{color:var(--mut);width:34%}
+td button{padding:2px 8px;font-size:12px;margin-left:8px}
+</style>
+</head>
+<body>
+<h1>Motormix : moniteur de contrôles MIDI</h1>
+<p class="sub">Clique sur un contrôle pour voir ses messages Control Change. Avec MIDI activé, le contrôle que tu actionnes sur le vrai Motormix s'allume.</p>
+<div class="bar">
+  <button id="go">Activer MIDI</button>
+  <label>Entrée <select id="inp" disabled></select></label>
+  <label>Sortie <select id="outp" disabled></select></label>
+  <span id="st">MIDI inactif</span>
+</div>
+<div id="last"><b>Aucun message reçu</b><code>En attente d'un contrôle...</code></div>
+<svg id="mm" viewBox="0 0 900 600" role="img" aria-label="Dessin de la surface Motormix"></svg>
+<div id="info"><p>Sélectionne un contrôle sur le dessin.</p></div>
+
+<script>
+const $=s=>document.querySelector(s), H=n=>n.toString(16).toUpperCase().padStart(2,'0');
+const C=[], byBtn={}, cx=n=>130+n*80;
+function add(o){o.i=C.length;C.push(o);if(o.type==='btn')byBtn[o.zone+':'+o.bp]=o;return o}
+
+const rows=[['Select',1,112],['Multi',4,225],['Rec/rdy',5,255],['Mute',2,285],['Solo',3,315]];
+for(let n=0;n<8;n++){
+  rows.forEach(([r,p,y])=>add({type:'btn',name:r+', tranche '+(n+1),lab:r,zone:n,bp:p,leds:[[r,p]],x:cx(n)+10,y,w:60,h:22}));
+  add({type:'knob',n,name:'Potard, tranche '+(n+1),x:cx(n)+40,y:175});
+  add({type:'fader',n,name:'Fader, tranche '+(n+1),x:cx(n)+25,y:350});
+}
+const side=(zone,list,x,y0)=>list.forEach((name,i)=>add({type:'btn',name,lab:name,zone,bp:i,leds:[[name,i]],x,y:y0+i*28,w:90,h:24}));
+side(8,['Shift','Undo / disk','Default / bypass','All / alt-fine','Window / tools','Plug in / compare','Suspend / create','Auto enbl / mode'],20,330);
+side(9,['Escape','Enter / utility','Last / assign','Next / configure','Rewind / status','F-fwd / monitor','Stop / locate','Play / transport'],790,330);
+[['Flèche gauche',0,[]],['Flèche droite',1,[]],['Bank',2,[['Bank',0]]],['Group',3,[['Group',1]]],
+ ['Rec/rdy (A)',4,[['Record',2],['Funct A',3]]],['Write (B)',5,[['Write',4],['Funct B',5]]],['Other (C)',6,[['Other',6],['Funct C',7]]]]
+ .forEach(([name,bp,leds],i)=>add({type:'btn',name,lab:name,zone:10,bp,leds,x:20,y:20+i*28,w:90,h:24}));
+[['Fx-bypass',0,[['Fx-bypass',0],['Effect 1',1]]],['Send mute',1,[['Send mute',2],['Effect 2',3]]],
+ ['Pre/post',2,[['Pre/post',4],['Effect 3',5]]],['Select (effet)',3,[['Select',6],['Effect 4',7]]]]
+ .forEach(([name,bp,leds],i)=>add({type:'btn',name,lab:name,zone:11,bp,leds,x:790,y:20+i*28,w:90,h:24}));
+add({type:'enc',name:'Encodeur (rotation)',x:835,y:215});
+add({type:'push',name:'Encodeur (poussoir)',x:835,y:215});
+
+let s='<rect x="120" y="14" width="660" height="68" rx="6" class="lcd"/><text class="lcdt" x="134" y="44" id="l1">Motor mix(tm) is ready for a session</text><text class="lcdt" x="134" y="68" id="l2"></text>';
+s+='<rect x="120" y="335" width="660" height="260" rx="6" fill="var(--deck)"/>';
+C.forEach(c=>{
+  const a=`class="ctl" tabindex="0" role="button" aria-label="${c.name}" data-i="${c.i}"`;
+  if(c.type==='btn') s+=`<g ${a}><rect class="key" x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="3"/><text x="${c.x+c.w/2}" y="${c.y+c.h/2+3}" text-anchor="middle">${c.lab}</text></g>`;
+  else if(c.type==='knob') s+=`<g ${a} id="k${c.n}"><circle class="kn" cx="${c.x}" cy="${c.y}" r="17"/><line class="nd nd${c.n}" x1="${c.x}" y1="${c.y}" x2="${c.x}" y2="${c.y-13}"/></g>`;
+  else if(c.type==='fader') s+=`<rect class="trk" x="${c.x+12}" y="350" width="6" height="210" rx="3"/><g ${a} id="f${c.n}"><rect class="cap" x="${c.x}" y="${c.y+170}" width="30" height="40" rx="3"/><line x1="${c.x+4}" x2="${c.x+26}" y1="${c.y+190}" y2="${c.y+190}" stroke="var(--ink)"/></g><text class="g" x="${c.x+15}" y="585" text-anchor="middle">F${c.n+1}</text>`;
+  else if(c.type==='enc') s+=`<g ${a} id="enc"><circle class="kn" cx="${c.x}" cy="${c.y}" r="24"/><line class="nd" id="ncl" x1="${c.x}" y1="${c.y}" x2="${c.x}" y2="${c.y-18}"/></g><text class="g" x="${c.x}" y="${c.y+42}" text-anchor="middle">Encodeur</text>`;
+  else s+=`<g ${a} id="push"><circle class="kn" cx="${c.x}" cy="${c.y+66}" r="9"/></g><text class="g" x="${c.x}" y="${c.y+90}" text-anchor="middle">Push</text>`;
+});
+$('#mm').innerHTML=s;
+const el={};document.querySelectorAll('.ctl').forEach(g=>el[g.dataset.i]=g);
+const node=c=>el[c.i];
+const find=(t,n)=>C.find(c=>c.type===t&&c.n===n);
+
+function msgs(c){
+  if(c.type==='btn'){
+    const z=H(c.zone),p=c.bp;
+    let r=[['Appui',`B0 0F ${z} · B0 2F ${H(0x40|p)}`],['Relâché',`B0 0F ${z} · B0 2F ${H(p)}`]];
+    c.leds.forEach(([n,lp])=>{const lz=H(c.zone);
+      [['allumée',0x40],['clignote',0x50],['éteinte',0]].forEach(([e,m])=>r.push([`LED ${n} ${e}`,`B0 0C ${lz} · B0 2C ${H(m|lp)}`,[c.zone,m|lp]]));});
+    return r;}
+  if(c.type==='fader')return [['Position (Motormix vers PC)',`B0 ${H(c.n)} MSB · B0 ${H(0x20+c.n)} LSB`],['Moteur (PC vers Motormix)',`B0 ${H(c.n)} MSB · B0 ${H(0x20+c.n)} LSB`],['Valeur','9 bits : (MSB &lt;&lt; 2) | (LSB &gt;&gt; 5), de 0 à 511'],['Touch (doigt posé)',`B0 0F ${H(c.n)} · B0 2F 40, relâché B0 2F 00`]];
+  if(c.type==='knob')return [['Rotation',`B0 ${H(0x40+c.n)} VV`],['VV','bit 6 = sens horaire, bits 0-5 = nombre de crans']];
+  if(c.type==='enc')return [['Rotation','B0 48 VV'],['VV','bit 6 = sens horaire, bits 0-5 = nombre de crans']];
+  return [['Appui','B0 49 01'],['Relâché','B0 49 00']];
+}
+function info(c){
+  let h=`<h2>${c.name}</h2><table>`;
+  msgs(c).forEach(([k,v,snd])=>{h+=`<tr><td>${k}</td><td><code>${v}</code>${snd?`<button data-z="${snd[0]}" data-v="${snd[1]}">Envoyer</button>`:''}</td></tr>`});
+  $('#info').innerHTML=h+'</table>';
+  document.querySelectorAll('.sel').forEach(e=>e.classList.remove('sel'));node(c).classList.add('sel');
+}
+$('#mm').addEventListener('click',e=>{const g=e.target.closest('.ctl');if(g)info(C[g.dataset.i])});
+$('#mm').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const g=e.target.closest('.ctl');if(g){e.preventDefault();info(C[g.dataset.i])}}});
+$('#info').addEventListener('click',e=>{const b=e.target.closest('button[data-z]');
+  if(!b)return; if(!out){$('#st').textContent='Active MIDI et choisis une sortie pour envoyer.';return}
+  out.send([0xB0,0x0C,+b.dataset.z]);out.send([0xB0,0x2C,+b.dataset.v]);$('#st').textContent='LED envoyée.'});
+
+function last(title,bytes){$('#last').innerHTML=`<b>${title}</b><code>${bytes}</code>`}
+let access=null,inp=null,out=null,zone=0,msb=Array(8).fill(0),ang=Array(8).fill(0),eang=0;
+function onMsg(e){
+  const [st,a,b]=e.data,raw=[...e.data].map(H).join(' ');
+  if((st&0xF0)===0x90&&a===0){last('Ping : écho du Motormix',raw);return}
+  if((st&0xF0)!==0xB0)return;
+  if(a===0x0F){zone=b;return}
+  if(a===0x2F){
+    const pressed=!!(b&0x40),port=b&7;
+    if(zone<8&&port===0){const c=find('fader',zone);node(c).classList.toggle('on',pressed);last(`Fader ${zone+1} : doigt ${pressed?'posé':'levé'}`,`B0 0F ${H(zone)} · B0 2F ${H(b)}`);return}
+    const c=byBtn[zone+':'+port];
+    if(c){node(c).classList.toggle('on',pressed);last(`${c.name} : ${pressed?'appui':'relâché'}`,`B0 0F ${H(zone)} · B0 2F ${H(b)}`);if(pressed)info(c)}
+    else last('Touche inconnue',`B0 0F ${H(zone)} · B0 2F ${H(b)}`);
+    return}
+  if(a<8){msb[a]=b;return}
+  if(a>=0x20&&a<0x28){const n=a-0x20,pos=(msb[n]<<2)|((b>>5)&3),c=find('fader',n);
+    node(c).querySelector('.cap').setAttribute('y',350+(1-pos/511)*170);node(c).querySelector('line').setAttribute('y1',350+(1-pos/511)*170+20);node(c).querySelector('line').setAttribute('y2',350+(1-pos/511)*170+20);
+    last(`Fader ${n+1} : ${pos} / 511 (${Math.round(pos/5.11)} %)`,`B0 ${H(n)} ${H(msb[n])} · B0 ${H(a)} ${H(b)}`);return}
+  if(a>=0x40&&a<=0x48){const d=(b&0x3F)*((b&0x40)?1:-1),n=a-0x40;
+    if(n<8){ang[n]+=d*12;node(find('knob',n)).querySelector('line').setAttribute('transform',`rotate(${ang[n]} ${find('knob',n).x} ${find('knob',n).y})`);last(`Potard ${n+1} : ${d>0?'+':''}${d}`,raw)}
+    else{eang+=d*12;const c=C.find(k=>k.type==='enc');$('#ncl').setAttribute('transform',`rotate(${eang} ${c.x} ${c.y})`);last(`Encodeur : ${d>0?'+':''}${d}`,raw)}return}
+  if(a===0x49){const c=C.find(k=>k.type==='push');node(c).classList.toggle('on',b>0);last('Encodeur : poussoir '+(b>0?'appuyé':'relâché'),raw)}
+}
+function fill(sel,list,re){sel.innerHTML=list.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');const m=list.find(p=>re.test(p.name));if(m)sel.value=m.id;sel.disabled=!list.length}
+function bind(){
+  const ins=[...access.inputs.values()],outs=[...access.outputs.values()];
+  fill($('#inp'),ins,/fast|motor/i);fill($('#outp'),outs,/fast|motor/i);pick();
+}
+function pick(){
+  if(inp)inp.onmidimessage=null;
+  inp=access.inputs.get($('#inp').value)||null;out=access.outputs.get($('#outp').value)||null;
+  if(inp)inp.onmidimessage=onMsg;
+  $('#st').textContent=inp?'Écoute : '+inp.name:'Aucune entrée MIDI trouvée';
+}
+$('#go').onclick=async()=>{
+  if(!navigator.requestMIDIAccess){$('#st').textContent='Web MIDI indisponible : utilise Chrome ou Edge.';return}
+  try{access=await navigator.requestMIDIAccess();bind();access.onstatechange=bind;$('#go').textContent='MIDI activé';$('#go').disabled=true}
+  catch(err){$('#st').textContent='Accès MIDI refusé : '+err.message}
+};
+$('#inp').onchange=pick;$('#outp').onchange=pick;
+</script>
+</body>
+</html>
